@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quant-stat-lab"
+version = "0.1.0"
+description = "Advanced statistics for noisy series: L-moments, robust stats, bootstrap, extreme value analysis and Bayesian inference with change-point detection"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Daniel S. E. Hill" }]
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "hypothesis>=6"]
+
+[tool.setuptools]
+packages = ["quant_stat_lab"]
