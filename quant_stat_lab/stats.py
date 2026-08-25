@@ -29,6 +29,7 @@ Contextual Intelligence Features:
 
 import numpy as np
 from typing import Dict, Any, Union, List
+import math
 from math import pi, sqrt, log, exp
 
 from .base import (
@@ -2092,8 +2093,8 @@ class AdvancedStatisticalCalculator(MathCalculator):
 
         # Binomial test
         p_value = 2 * min(
-            sum([np.math.comb(n_total, k) * (0.5**k) * (0.5**(n_total-k)) for k in range(n_positive, n_total+1)]),
-            sum([np.math.comb(n_total, k) * (0.5**k) * (0.5**(n_total-k)) for k in range(0, n_positive+1)])
+            sum([math.comb(n_total, k) * (0.5**k) * (0.5**(n_total-k)) for k in range(n_positive, n_total+1)]),
+            sum([math.comb(n_total, k) * (0.5**k) * (0.5**(n_total-k)) for k in range(0, n_positive+1)])
         )
 
         return {
