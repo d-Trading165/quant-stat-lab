@@ -67,11 +67,14 @@ halt a batch.
 pytest -q
 ```
 
-12 tests covering initialisation, the full `calculate` battery, L-moments,
+22 tests covering initialisation, the full `calculate` battery, L-moments,
 higher-order moments, robust statistics, bootstrap, nonparametric tests, the
 Bayesian block, and edge cases (constant series, minimum-length series,
-input validation). Eight run on NumPy alone; four exercise SciPy-backed
-paths and run in CI, where SciPy is installed.
+input validation). The L-moment estimator is checked against the textbook
+values for normal, exponential and uniform samples and against the
+definition by enumeration; the other blocks are checked for structure.
+Eighteen run on NumPy alone; four exercise SciPy-backed paths and run in
+CI, where SciPy is installed.
 
 ## Honest notes on scope
 

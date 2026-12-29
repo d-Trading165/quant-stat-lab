@@ -153,7 +153,9 @@ class AdvancedStatisticalCalculator(MathCalculator):
         Calculate L-moments (Linear moments) - robust alternatives to conventional moments.
 
         L-moments are linear combinations of order statistics that provide robust
-        measures of location, scale, skewness, and kurtosis.
+        measures of location, scale, skewness, and kurtosis. The sample values are
+        Hosking's unbiased estimators (see ``_sample_l_moments``); ``l_moments``
+        holds l_1..l_r and ``l_moment_ratios`` holds t_3..t_r = l_r / l_2.
         """
         max_order = kwargs.get(
             "l_moments_max_order", self.statistical_settings["l_moments_max_order"]
@@ -170,29 +172,9 @@ class AdvancedStatisticalCalculator(MathCalculator):
 
         # Sort data for order statistics
         sorted_data = np.sort(data)
-        n = len(sorted_data)
 
-        # Calculate L-moments using probability weighted moments
-        l_moments = []
-
-        for r in range(max_order):
-            l_moment = 0.0
-
-            for k in range(r + 1):
-                # Binomial coefficient
-                binom_coeff = self._binomial_coefficient(r, k)
-
-                # Calculate probability weighted moment
-                pwm = 0.0
-                for i in range(n):
-                    # Probability weights
-                    p = (i + 1) / (n + 1)
-                    pwm += sorted_data[i] * (p**k) * ((1 - p) ** (r - k))
-
-                pwm /= n
-                l_moment += ((-1) ** (r - k)) * binom_coeff * pwm
-
-            l_moments.append(l_moment)
+        # Unbiased sample L-moments from probability weighted moments
+        l_moments = self._sample_l_moments(sorted_data, max_order)
 
         # Calculate L-moment ratios (dimensionless measures)
         l_moment_ratios = []
@@ -480,20 +462,9 @@ class AdvancedStatisticalCalculator(MathCalculator):
         if n < 5:
             return {"status": "insufficient_data"}
 
-        # L-moments (simplified)
-        l1 = np.mean(sorted_data)  # Mean
-        l2 = 0  # L-scale
-        l3 = 0  # L-skewness
-        l4 = 0  # L-kurtosis
-
-        # Simplified L-moment calculation
-        for i in range(1, n+1):
-            p_i = (i - 0.5) / n
-            l2 += (2*i - n - 1) * sorted_data[i-1] / (n * (n - 1))
-            if n > 2:
-                l3 += (6*i - 3*n - 2) * sorted_data[i-1] / (n * (n - 1) * (n - 2))
-            if n > 3:
-                l4 += (20*i - 15*n - 10) * sorted_data[i-1] / (n * (n - 1) * (n - 2) * (n - 3))
+        # First four unbiased sample L-moments (same estimator as
+        # calculate_l_moments, so the two blocks agree)
+        l1, l2, l3, l4 = self._sample_l_moments(sorted_data, 4)
 
         return {
             "l_moments": {
@@ -1229,6 +1200,55 @@ class AdvancedStatisticalCalculator(MathCalculator):
 
         return float(result)
 
+    @staticmethod
+    def _sample_l_moments(sorted_data: np.ndarray, max_order: int) -> List[float]:
+        """
+        Unbiased sample L-moments l_1..l_max_order of an ascending-sorted sample.
+
+        Uses the unbiased probability weighted moments (Hosking 1990)
+
+            b_r = n^-1 * sum_i [(i-1)(i-2)...(i-r)] / [(n-1)(n-2)...(n-r)] * x_(i)
+
+        over the order statistics x_(1) <= ... <= x_(n), combined with the
+        shifted Legendre coefficients p*(r,k) = (-1)^(r-k) C(r,k) C(r+k,k):
+
+            l_(r+1) = sum_k p*(r,k) * b_k
+
+        which gives l1 = b0, l2 = 2b1 - b0, l3 = 6b2 - 6b1 + b0,
+        l4 = 20b3 - 30b2 + 12b1 - b0.
+        """
+        x = np.asarray(sorted_data, dtype=float)
+        n = x.size
+        max_order = int(min(max_order, n))
+        if max_order < 1:
+            return []
+
+        # Every L-moment above the first is unchanged by a shift of the data,
+        # so work relative to a central order statistic: it keeps precision
+        # when the data sits on a large offset and makes a constant series
+        # give exactly zero scale instead of rounding noise.
+        pivot = x[n // 2]
+        centred = x - pivot
+
+        # weights[r, i] = [(i)(i-1)...(i-r+1)] / [(n-1)...(n-r)] for 0-based i
+        index = np.arange(n, dtype=float)
+        weights = np.ones((max_order, n))
+        if max_order > 1:
+            k = np.arange(1, max_order, dtype=float)[:, None]
+            weights[1:] = np.cumprod((index[None, :] - k + 1) / (n - k), axis=0)
+        pwm = weights @ centred / n
+
+        l_moments = []
+        for r in range(max_order):
+            coefficients = [
+                (-1) ** (r - k) * math.comb(r, k) * math.comb(r + k, k)
+                for k in range(r + 1)
+            ]
+            l_moments.append(float(np.dot(coefficients, pwm[: r + 1])))
+
+        l_moments[0] += float(pivot)
+        return l_moments
+
     def _estimate_distribution_from_l_moments(
         self, l_moments: List[float]
     ) -> Dict[str, Any]:
@@ -1246,8 +1266,8 @@ class AdvancedStatisticalCalculator(MathCalculator):
         # Exponential distribution (if tau3 ≈ 1/3)
         exponential_params = {"scale": l2 * 2, "location": l1 - l2 * 2}
 
-        # Uniform distribution (if tau3 = 0, tau4 ≈ 0.166)
-        uniform_params = {"lower": l1 - l2 * sqrt(3), "upper": l1 + l2 * sqrt(3)}
+        # Uniform distribution (tau3 = 0, tau4 = 0): l1 = (a + b) / 2, l2 = (b - a) / 6
+        uniform_params = {"lower": l1 - 3 * l2, "upper": l1 + 3 * l2}
 
         return {
             "normal": normal_params,
@@ -1260,12 +1280,16 @@ class AdvancedStatisticalCalculator(MathCalculator):
         self, l_skewness: float, l_kurtosis: float
     ) -> Dict[str, float]:
         """Create coordinates for L-moment ratio diagram."""
+        # The normal distribution sits at (tau3, tau4) = (0, 0.1226)
+        normal_tau4 = 30 / pi * math.atan(sqrt(2)) - 9
         return {
             "x_coordinate": l_skewness,
             "y_coordinate": l_kurtosis,
-            "distance_from_normal": sqrt(l_skewness**2 + l_kurtosis**2),
+            "distance_from_normal": sqrt(
+                l_skewness**2 + (l_kurtosis - normal_tau4) ** 2
+            ),
             "theoretical_bounds": {
-                "uniform": {"tau3": 0, "tau4": 0.1667},
+                "uniform": {"tau3": 0, "tau4": 0},
                 "exponential": {"tau3": 0.3333, "tau4": 0.1667},
                 "logistic": {"tau3": 0, "tau4": 0.1667},
             },
